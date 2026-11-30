@@ -15,7 +15,9 @@
 # - feat!: or BREAKING CHANGE: -> major version bump
 #
 # Required Secrets:
-# - NUGET_API_KEY: API key for NuGet.org publishing
+# - NUGET_USER: nuget.org profile name of the user who created the Trusted
+#   Publishing policy (owner bauer-group, repository LIB-Shared-NET, workflow file
+#   dotnet-release.yml) - no NUGET_API_KEY, the key is minted per run
 # - DOTNET_SIGNKEY_BASE64: Base64-encoded SNK key for assembly signing
 # =============================================================================
 
@@ -191,13 +193,42 @@ jobs:
       # Assembly signing
       sign-assembly: true
 
-      # Publishing
-      push-to-nuget: true
+      # Publishing - nuget.org is pushed by publish-nuget-org below
+      # (Trusted Publishing), this call packs and pushes to GitHub Packages
+      push-to-nuget: false
       push-to-github: true
-      nuget-auth-method: "api-key"
 
       # Package options
       include-symbols: true
       include-source: true
       deterministic-build: true
     secrets: inherit
+
+  # ============================================
+  # NuGet.org via Trusted Publishing (after publish)
+  # ============================================
+  # nuget.org matches its Trusted Publishing policy against job_workflow_ref,
+  # which must name a workflow of this repository - a job inside the reusable
+  # workflow never matches, so the push runs here. nuget.org policy: owner
+  # bauer-group, repository LIB-Shared-NET, workflow file dotnet-release.yml.
+  # NUGET_USER: nuget.org profile name of the user who created the policy.
+  # Runs only after the whole publish call succeeded (build, pack, GitHub
+  # Packages): build-succeeded is set before later steps can still fail, so
+  # it must not be read on its own under !cancelled().
+  publish-nuget-org:
+    name: 📦 Publish to NuGet.org
+    needs: [release, publish]
+    if: |
+      needs.release.outputs.release-created == 'true' &&
+      needs.publish.outputs.build-succeeded == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write  # OIDC token for the nuget.org token exchange
+      contents: read
+    steps:
+      - name: 📤 Push to nuget.org (Trusted Publishing)
+        uses: bauer-group/automation-templates/.github/actions/nuget-trusted-publish@main
+        with:
+          artifact-name: ${{ needs.publish.outputs.artifact-name }}
+          nuget-user: ${{ secrets.NUGET_USER }}
