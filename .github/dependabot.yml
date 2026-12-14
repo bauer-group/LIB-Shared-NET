@@ -91,6 +91,16 @@ updates:
       # needs a major release of this library - remove this rule with that port.
       - dependency-name: "CsvHelper"
         update-types: ["version-update:semver-major"]
+      # Sentry 7 (#212): the NLog target no longer initialises the SDK - SentryNLogOptions is
+      # no longer a SentryOptions (Dsn, Environment, InitializeSdk, AttachStacktrace and
+      # SendDefaultPii are gone), so BGLoggerConfiguration.ErrorTracking no longer compiles
+      # and would have to call SentrySdk.Init itself, next to BGErrorTracking.Init. Sentry
+      # types are part of this library's public API (BGErrorTracking, TargetErrorTracking),
+      # so the port needs a major release - remove these rules with it.
+      - dependency-name: "Sentry"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Sentry.NLog"
+        update-types: ["version-update:semver-major"]
 
   # GitHub Actions
   - package-ecosystem: "github-actions"
