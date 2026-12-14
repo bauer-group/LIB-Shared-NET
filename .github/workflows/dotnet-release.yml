@@ -17,7 +17,10 @@
 # Required Secrets:
 # - NUGET_USER: nuget.org profile name of the user who created the Trusted
 #   Publishing policy (owner bauer-group, repository LIB-Shared-NET, workflow file
-#   dotnet-release.yml) - no NUGET_API_KEY, the key is minted per run
+#   dotnet-release.yml) - no NUGET_API_KEY, the key is minted per run. An
+#   Actions secret (org or repo): releases run on push and workflow_dispatch,
+#   never on a Dependabot event. Without it the nuget-preflight job stops the
+#   release before anything is tagged.
 # - DOTNET_SIGNKEY_BASE64: Base64-encoded SNK key for assembly signing
 # =============================================================================
 
@@ -140,20 +143,50 @@ jobs:
     secrets: inherit
 
   # ============================================
+  # NuGet.org Publishing Preflight (release events)
+  # ============================================
+  # publish-nuget-org needs NUGET_USER, but it runs only after semantic-release
+  # has tagged the version and GitHub Packages has it. Without the secret that
+  # leaves a version that never reaches nuget.org - 4.0.3 to 4.0.6 ended that
+  # way with the expired API key. Checked before the release instead: a
+  # missing secret releases nothing, and the dispatching
+  # dependabot-maintenance.yml job turns red.
+  nuget-preflight:
+    name: 🔐 NuGet.org Preflight
+    if: |
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: 🔍 Check NUGET_USER
+        env:
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+        run: |
+          if [ -z "$NUGET_USER" ]; then
+            echo "::error title=NUGET_USER is not set::The nuget.org push (Trusted Publishing) needs the Actions secret NUGET_USER - the nuget.org profile name of the user who created the Trusted Publishing policy. Nothing is released until it is set; see the header of dotnet-release.yml."
+            exit 1
+          fi
+          echo "NUGET_USER is set"
+
+  # ============================================
   # Semantic Release (main branch push or dispatch)
   # ============================================
-  # Gated on this run's Windows and Linux build & test and the package
+  # Gated on this run's Windows and Linux build & test, the package
   # validation - all three run on every event, including the release that
-  # dependabot-maintenance.yml dispatches after a Dependabot merge.
+  # dependabot-maintenance.yml dispatches after a Dependabot merge - and the
+  # nuget.org preflight.
   release:
     name: 📦 Create Release
-    needs: [validate, validate-linux, package-validate]
+    needs: [validate, validate-linux, package-validate, nuget-preflight]
     if: |
       ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
        github.event_name == 'workflow_dispatch') &&
       needs.validate.result == 'success' &&
       needs.validate-linux.result == 'success' &&
-      needs.package-validate.result == 'success'
+      needs.package-validate.result == 'success' &&
+      needs.nuget-preflight.result == 'success'
     uses: bauer-group/automation-templates/.github/workflows/modules-semantic-release.yml@main
     with:
       target-branch: "main"
