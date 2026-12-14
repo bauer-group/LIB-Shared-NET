@@ -262,7 +262,7 @@ Ergibt Versionen wie:
 | Secret | Beschreibung |
 |--------|--------------|
 | `GITHUB_TOKEN` | Automatisch verfügbar, für GitHub Release |
-| `NUGET_API_KEY` | Für NuGet.org Publishing (optional) |
+| `NUGET_USER` | nuget.org-Profilname des Erstellers der Trusted-Publishing-Policy (kein `NUGET_API_KEY` mehr) |
 
 ### Erforderliche Permissions
 

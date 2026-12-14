@@ -185,14 +185,24 @@ Configure these secrets in your GitHub repository settings:
 
 | Secret | Description |
 |--------|-------------|
-| `NUGET_API_KEY` | API key for NuGet.org publishing |
+| `NUGET_USER` | nuget.org profile name of the user who created the Trusted Publishing policy (Actions secret) |
 | `DOTNET_SIGNKEY_BASE64` | Base64-encoded SNK file for assembly signing |
 
-### Setup NuGet API Key
+No `NUGET_API_KEY`: nuget.org is pushed with Trusted Publishing, which mints a one-hour key per run.
+Without `NUGET_USER` the `nuget-preflight` job stops the release before anything is tagged.
 
-1. Go to [NuGet.org API Keys](https://www.nuget.org/account/apikeys)
-2. Create new API key with push permissions
-3. Add as GitHub Secret `NUGET_API_KEY`
+### Setup NuGet.org Trusted Publishing
+
+1. Sign in to nuget.org with an account that is a member of the organization `BAUERGROUP`,
+   open the account menu → **Trusted Publishing** and add a policy:
+   - Package owner: `BAUERGROUP` (the organization, not your user)
+   - Repository Owner: `bauer-group`
+   - Repository: `LIB-Shared-NET`
+   - Workflow File: `dotnet-release.yml` (file name only)
+   - Environment: empty
+2. Add the GitHub Actions secret `NUGET_USER` with that account's nuget.org profile name
+   (not the e-mail address, not `BAUERGROUP`) - as an organization secret limited to this
+   repository or as a repository secret.
 
 ### Setup Assembly Signing Key
 
@@ -212,7 +222,10 @@ base64 -w 0 BAUERGROUP.Shared.snk > key.b64
 
 You can manually trigger the workflow with optional parameters:
 
-- **force-release**: Create release even without conventional commits
+- **force-release**: Create release even without conventional commits. Has no effect in this
+  repository: its own `releaseRules` (`.github/config/release/semantic-release.json`) replace the
+  force rules, so a dispatch releases exactly what a push would (`feat`, `fix`, `perf`, `revert`,
+  `refactor`, `deps`, breaking changes)
 - **version-override**: Specify exact version (e.g., `1.2.3`)
 
 ---
