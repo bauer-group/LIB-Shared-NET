@@ -9,6 +9,7 @@
   <ItemGroup>
     <PackageReference Include="RestSharp" />
     <PackageReference Include="System.Collections.Immutable" />
+    <PackageReference Include="System.Text.Json" VersionOverride="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
