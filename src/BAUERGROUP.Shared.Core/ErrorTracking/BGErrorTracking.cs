@@ -13,16 +13,30 @@ namespace BAUERGROUP.Shared.Core.ErrorTracking
     /// Standalone: BGErrorTracking.Init("DSN"); BGErrorTracking.CaptureException(ex);
     /// Via BGLogger: BGLogger.Configuration.ErrorTracking = true; (nach Init).
     /// </summary>
+    /// <remarks>
+    /// The Sentry SDK runs once per process. Since Sentry 7 the NLog target no longer starts it, so this class owns
+    /// the SDK for both paths: <see cref="Init(string, Action{SentryOptions}?)"/> starts it with the full options
+    /// below, and <c>BGLogger.Configuration.ErrorTracking = true</c> starts it with the logger's settings only while
+    /// nothing else runs it. <see cref="Init(string, Action{SentryOptions}?)"/> takes over an SDK the logger started;
+    /// the logger reuses an SDK that <see cref="Init(string, Action{SentryOptions}?)"/> or the application started
+    /// and leaves it running when error tracking is switched off.
+    /// </remarks>
     public sealed class BGErrorTracking
     {
         #region Instance
         private IDisposable? _sentryInstance;
+
+        // SDK started by BGLogger.Configuration.ErrorTracking (see StartForLogger)
+        private IDisposable? _loggerSentryInstance;
+
+        private static readonly object SdkSync = new object();
 
         private BGErrorTracking() { }
 
         ~BGErrorTracking()
         {
             _sentryInstance?.Dispose();
+            _loggerSentryInstance?.Dispose();
         }
         #endregion
 
@@ -55,8 +69,20 @@ namespace BAUERGROUP.Shared.Core.ErrorTracking
         /// </summary>
         public static void Init(string dsn, Action<SentryOptions>? configureOptions)
         {
+            lock (SdkSync)
+            {
+                InitCore(dsn, configureOptions);
+            }
+        }
+
+        private static void InitCore(string dsn, Action<SentryOptions>? configureOptions)
+        {
             if (IsInitialized) return;
             if (string.IsNullOrWhiteSpace(dsn)) return;
+
+            // BGLogger may have started the SDK with its smaller set of options: these options replace it, and
+            // the BGLogger target keeps capturing through the SDK started here.
+            StopLoggerSdk();
 
             Configuration.Dsn = dsn;
 
@@ -440,11 +466,78 @@ namespace BAUERGROUP.Shared.Core.ErrorTracking
         /// </summary>
         public static void Close()
         {
-            if (!IsInitialized) return;
-            Flush();
-            Instance._sentryInstance?.Dispose();
-            Instance._sentryInstance = null;
-            IsInitialized = false;
+            lock (SdkSync)
+            {
+                if (!IsInitialized) return;
+                Flush();
+                Instance._sentryInstance?.Dispose();
+                Instance._sentryInstance = null;
+                IsInitialized = false;
+            }
+        }
+        #endregion
+
+        #region BGLogger SDK
+        /// <summary>
+        /// True while the SDK runs because BGLogger started it (and not <see cref="Init(string)"/> or the application).
+        /// </summary>
+        internal static bool IsLoggerSdkRunning => Instance._loggerSentryInstance != null;
+
+        /// <summary>
+        /// Starts the Sentry SDK for the BGLogger Sentry target, which no longer starts it itself (Sentry 7). Does
+        /// nothing while <see cref="Init(string)"/> or the application runs the SDK: the target then captures through
+        /// that SDK. An SDK that BGLogger started before is restarted, so a changed DSN or environment applies.
+        /// </summary>
+        /// <exception cref="ArgumentException">The DSN is not a valid Sentry DSN.</exception>
+        internal static void StartForLogger(string dsn, string environment, string? cacheDirectoryPath, int maxCacheItems, TimeSpan initCacheFlushTimeout)
+        {
+            lock (SdkSync)
+            {
+                if (IsInitialized) return;
+
+                StopLoggerSdk();
+                if (SentrySdk.IsEnabled) return;
+
+                try
+                {
+                    Instance._loggerSentryInstance = SentrySdk.Init(options =>
+                    {
+                        // The settings the Sentry.NLog 6.x target applied when it initialized the SDK itself
+                        options.Dsn = dsn;
+                        options.Environment = environment;
+                        options.AttachStacktrace = true;
+                        options.SendDefaultPii = true;
+                        ErrorTrackingCache.Apply(options, cacheDirectoryPath, maxCacheItems, initCacheFlushTimeout);
+                    });
+                }
+                catch (Exception ex) when (ex is ArgumentException or FormatException)
+                {
+                    // The SDK throws UriFormatException or ArgumentException depending on what is wrong; the DSN
+                    // itself stays out of the message, it carries the project key.
+                    throw new ArgumentException("SentryDsn is not a valid Sentry DSN.", "SentryDsn", ex);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Stops the SDK if BGLogger started it; an SDK started by <see cref="Init(string)"/> or the application keeps running.
+        /// </summary>
+        internal static void StopForLogger()
+        {
+            lock (SdkSync)
+            {
+                StopLoggerSdk();
+            }
+        }
+
+        private static void StopLoggerSdk()
+        {
+            var handle = Instance._loggerSentryInstance;
+            if (handle == null) return;
+
+            // Disposing flushes the queued events (SentryOptions.ShutdownTimeout) before the SDK stops.
+            Instance._loggerSentryInstance = null;
+            handle.Dispose();
         }
         #endregion
     }

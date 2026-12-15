@@ -349,7 +349,7 @@ The target name `LIVE` is reserved for this sink — NLog replaces a same-named 
 
 ### Sentry Integration
 
-Sentry error tracking is integrated via the official `Sentry.NLog` package:
+Sentry error tracking is integrated via the official `Sentry.NLog` package (Sentry 7; works with self-hosted Bugsink):
 
 ```csharp
 // Configure Sentry (must set DSN before enabling ErrorTracking)
@@ -375,6 +375,8 @@ Features:
 - Offline cache: reports are written to disk before sending and sent on the next start if they could not be delivered. A cache folder that cannot be created disables the cache with a logged warning; reporting continues online.
 
 The standalone `BGErrorTracking.Init(dsn)` API uses the same defaults via `BGErrorTracking.Configuration.CacheDirectoryPath`, `MaxCacheItems` and `InitCacheFlushTimeout`.
+
+The Sentry SDK runs once per process. Since Sentry 7 the NLog target no longer starts it: `ErrorTracking = true` starts it with the settings above unless `BGErrorTracking.Init` or the application already did, and `BGErrorTracking.Init` takes over an SDK the logger started. Upgrading from 4.x: see [MIGRATION-5.0.md](docs/MIGRATION-5.0.md) (Sentry 7 and CsvHelper 34, whose record types must now be `[CsvRecord] partial`).
 
 ### Data, Log and Error-Report Folders
 
