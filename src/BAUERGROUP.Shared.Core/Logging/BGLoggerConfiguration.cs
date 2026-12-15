@@ -319,11 +319,19 @@ namespace BAUERGROUP.Shared.Core.Logging
         /// Aktiviert/Deaktiviert Sentry Error Tracking (offizielle Sentry.NLog Integration)
         /// Voraussetzung: SentryDsn muss gesetzt sein BEVOR ErrorTracking aktiviert wird
         /// </summary>
+        /// <remarks>
+        /// Since Sentry 7 the NLog target no longer starts the Sentry SDK. Enabling starts it with
+        /// <see cref="SentryDsn"/>, <see cref="SentryEnvironment"/> and the cache settings, unless
+        /// <see cref="BGErrorTracking.Init(string)"/> or the application already runs it: then the target captures through
+        /// that SDK and these settings do not apply. Disabling stops the SDK only if enabling started it.
+        /// </remarks>
+        /// <exception cref="InvalidOperationException">Enabled without <see cref="SentryDsn"/>.</exception>
+        /// <exception cref="ArgumentException">Enabled with a <see cref="SentryDsn"/> that is not a valid Sentry DSN.</exception>
         public Boolean ErrorTracking
         {
             set
             {
-                // Validation and the Sentry options run on every enable, including a redundant one: the
+                // Validation and the Sentry settings run on every enable, including a redundant one: the
                 // caller may have changed the DSN or a level since, and a missing DSN must keep throwing
                 // whether or not the target happens to be registered already.
                 if (value == true)
@@ -331,14 +339,18 @@ namespace BAUERGROUP.Shared.Core.Logging
                     if (string.IsNullOrEmpty(SentryDsn))
                         throw new InvalidOperationException("SentryDsn must be set before enabling ErrorTracking. Set BGLogger.Configuration.SentryDsn first.");
 
-                    // DSN und Optionen setzen
-                    TargetErrorTracking.Options.Dsn = SentryDsn;
                     TargetErrorTracking.Options.MinimumEventLevel = SentryMinimumEventLevel;
                     TargetErrorTracking.Options.MinimumBreadcrumbLevel = SentryMinimumBreadcrumbLevel;
-                    ErrorTrackingCache.Apply(TargetErrorTracking.Options, SentryCacheDirectoryPath, SentryMaxCacheItems, SentryInitCacheFlushTimeout);
+
+                    // Before the target is registered, so its first event already has an SDK to go to
+                    BGErrorTracking.StartForLogger(SentryDsn!, SentryEnvironment, SentryCacheDirectoryPath, SentryMaxCacheItems, SentryInitCacheFlushTimeout);
                 }
 
                 ApplyTarget(value, "ERRORTRACKING", TargetErrorTracking, LoggingRuleErrorTracking);
+
+                // After the target is gone, so no log event reaches a stopping SDK
+                if (value == false)
+                    BGErrorTracking.StopForLogger();
             }
 
             get
@@ -352,18 +364,12 @@ namespace BAUERGROUP.Shared.Core.Logging
         /// <summary>
         /// Sentry DSN für Error Tracking. Muss vor Aktivierung von ErrorTracking gesetzt werden.
         /// Beispiel: BGLogger.Configuration.SentryDsn = "https://...@sentry.io/...";
+        /// Wirkt beim (erneuten) Aktivieren von <see cref="ErrorTracking"/>.
         /// </summary>
         public string? SentryDsn
         {
             get => _sentryDsn;
-            set
-            {
-                _sentryDsn = value;
-                if (TargetErrorTracking != null)
-                {
-                    TargetErrorTracking.Options.Dsn = value;
-                }
-            }
+            set => _sentryDsn = value;
         }
 
         /// <summary>
@@ -419,18 +425,12 @@ namespace BAUERGROUP.Shared.Core.Logging
 
         /// <summary>
         /// Sentry Environment (default: basiert auf DEBUG/RELEASE)
+        /// Wirkt beim (erneuten) Aktivieren von <see cref="ErrorTracking"/>.
         /// </summary>
         public string SentryEnvironment
         {
             get => _sentryEnvironment;
-            set
-            {
-                _sentryEnvironment = value;
-                if (TargetErrorTracking != null)
-                {
-                    TargetErrorTracking.Options.Environment = value;
-                }
-            }
+            set => _sentryEnvironment = value;
         }
         private string _sentryEnvironment =
 #if DEBUG
@@ -550,7 +550,9 @@ namespace BAUERGROUP.Shared.Core.Logging
             TargetLogReceiverService.Parameters.Add(new MethodCallParameter("ThreadID", Layout.FromString("${threadid}"), typeof(Int32)));
             TargetLogReceiverService.Parameters.Add(new MethodCallParameter("Exception", Layout.FromString("${exception:format=Message,Stacktrace:maxInnerExceptionLevel=10:innerFormat=Message,Stacktrace}"), typeof(String)));
 
-            // ErrorTracking Target (offizielle Sentry.NLog Integration)
+            // ErrorTracking Target (offizielle Sentry.NLog Integration). Sentry 7: the target only captures, the
+            // SDK settings (DSN, environment, AttachStacktrace, SendDefaultPii, cache) are applied where the
+            // ErrorTracking setter starts the SDK.
             TargetErrorTracking = new SentryTarget
             {
                 Name = "BGErrorTracking",
@@ -558,13 +560,12 @@ namespace BAUERGROUP.Shared.Core.Logging
                 BreadcrumbLayout = "${logger}: ${message}",
                 Options =
                 {
-                    InitializeSdk = true,
                     MinimumBreadcrumbLevel = _sentryMinimumBreadcrumbLevel,
                     MinimumEventLevel = _sentryMinimumEventLevel,
-                    IncludeEventDataOnBreadcrumbs = true,
-                    Environment = _sentryEnvironment,
-                    AttachStacktrace = true,
-                    SendDefaultPii = true
+                    // Sentry 7 sends every entry from Info up as a structured log by default. 6.x sent none
+                    // (logs were opt-in), and Bugsink discards log envelope items, so keep them off.
+                    MinimumLogLevel = LogLevel.Off,
+                    IncludeEventDataOnBreadcrumbs = true
                 },
                 // User-Context für User-Tracking
                 User = new SentryNLogUser

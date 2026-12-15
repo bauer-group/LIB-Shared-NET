@@ -16,7 +16,10 @@
 
   <!-- Common packages (all TFMs) -->
   <ItemGroup>
-    <PackageReference Include="CsvHelper" />
+    <!-- PrivateAssets="none": CsvHelper 34 maps [CsvRecord] types with a source generator (analyzers/). With the
+         default PrivateAssets the generator would not flow to projects that use CSVFileReader/CSVFileWriter, and
+         their record types would throw InvalidOperationException ("no mapper") at run time. -->
+    <PackageReference Include="CsvHelper" PrivateAssets="none" />
     <PackageReference Include="HtmlAgilityPack" />
     <PackageReference Include="NLog" />
     <PackageReference Include="NLog.Extensions.Logging" />

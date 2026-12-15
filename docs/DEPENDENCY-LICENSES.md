@@ -48,8 +48,8 @@ All dependencies are permissive (MIT, BSD, Apache 2.0) except Stimulsoft, which 
 | NLog.Targets.WebService | 6.1.4 | BSD 3-Clause | ✅ Compatible |
 | Polly | 8.8.0 | BSD 3-Clause | ✅ Compatible |
 | Polly.Extensions | 8.8.0 | BSD 3-Clause | ✅ Compatible |
-| Sentry | 6.10.0 | MIT | ✅ Compatible |
-| Sentry.NLog | 6.10.0 | MIT | ✅ Compatible |
+| Sentry | 7.1.0 | MIT | ✅ Compatible |
+| Sentry.NLog | 7.1.0 | MIT | ✅ Compatible |
 
 ### Data / Persistence
 
@@ -66,7 +66,7 @@ All dependencies are permissive (MIT, BSD, Apache 2.0) except Stimulsoft, which 
 
 | Package | Version | License | Compatibility |
 |---------|---------|---------|---------------|
-| CsvHelper | 33.1.0 | MS-PL OR Apache 2.0 | ✅ Compatible |
+| CsvHelper | 34.1.0 | MS-PL OR Apache 2.0 | ✅ Compatible |
 | SharpZipLib | 1.4.2 | MIT | ✅ Compatible |
 | HtmlAgilityPack | 1.13.0 | MIT | ✅ Compatible |
 
