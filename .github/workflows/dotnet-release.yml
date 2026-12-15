@@ -73,6 +73,11 @@ jobs:
       # LogFilePrefix instead of the default LogFileName: a fixed name makes every test
       # assembly (both TFMs of both test projects) overwrite the same trx.
       test-logger: "trx;LogFilePrefix=test-results"
+      # Minimal instead of the default normal (restore, build and test): the
+      # Windows test console crashes intermittently with 0xC0000005 while
+      # writing to the console. A/B run 49440625600, 30 test runs per arm:
+      # normal 8 crashes, SDK 10 pin 6, minimal 0.
+      verbosity: "minimal"
       # SNK path must match AssemblyOriginatorKeyFile in Directory.Build.props
       snk-file-path: "build/BAUERGROUP.Shared.snk"
     secrets: inherit
